@@ -159,6 +159,16 @@ export default function Home() {
                         <Src s={srcIV(s)}><span className={`price mono ${ivClass(s) || "muted"}`}>{s.intrinsicValue ? usd(s.intrinsicValue) : "N/A"}</span></Src>
                       </div>
                     </div>
+                    {(() => {
+                      const k = SECTIONS.find((x) => x.key === "graham")!, sc = scoreOf(s, "graham");
+                      return (
+                        <Src s={srcScore(s, k)} className="gp-row">
+                          <span>Graham + Piotroski</span>
+                          <div className="track"><div className="fill" style={{ width: `${(sc.v ?? 0) * 10}%` }} /></div>
+                          <b className="mono">{sc.v ?? "—"}<span className="muted">/10</span></b>
+                        </Src>
+                      );
+                    })()}
                     <div className="card-foot"><span className="muted small">{s.intrinsicValue ? (ivClass(s) === "pos" ? "Price below value" : "Price above value") : s.ivNote ? "No Buffett value" : ""}</span><span className="more">Details →</span></div>
                   </article>
                 );
