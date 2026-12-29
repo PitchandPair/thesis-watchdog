@@ -7,6 +7,7 @@ import {
 import { VOICES, buildScript } from "@/lib/podcast";
 import { CHECKLIST, GUARDRAILS, LATEST, PRISM_RUNS } from "@/lib/prism";
 import { md } from "@/lib/md";
+import Explained from "./Explained";
 
 const STORE = "sift.watch.v3"; // saves only the watchlist (tickers), never the data, so values are always the latest
 
@@ -98,7 +99,7 @@ export default function Home() {
   const toggleGP = (v: boolean) => { setShowGP(v); try { localStorage.setItem("sift.showGP", v ? "1" : "0"); } catch {} };
   const [prism, setPrism] = useState<string | null>(null);
   const [src, setSrc] = useState<Source | null>(null);
-  const [tab, setTab] = useState<"dashboard" | "survey">("dashboard");
+  const [tab, setTab] = useState<"dashboard" | "survey" | "buffett">("dashboard");
   const [surveyTicker, setSurveyTicker] = useState("NVDA");
 
   const [live, setLive] = useState<{ at?: string; reason?: string } | null>(null);
@@ -168,8 +169,8 @@ export default function Home() {
   useEffect(() => { stocksRef.current = stocks; }, [stocks]);
   useEffect(() => { if (loaded) refresh(); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!loaded) return; try { localStorage.setItem(STORE, JSON.stringify(stocks.map((s) => ({ ticker: s.ticker, name: s.name, sector: s.sector })))); } catch {} }, [stocks, loaded]);
-  useEffect(() => { const h = () => setTab(location.hash === "#survey" ? "survey" : "dashboard"); h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
-  const go = (t: "dashboard" | "survey") => { setTab(t); try { history.replaceState(null, "", t === "survey" ? "#survey" : location.pathname); } catch {} };
+  useEffect(() => { const h = () => setTab(location.hash === "#survey" ? "survey" : location.hash === "#buffett" ? "buffett" : "dashboard"); h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
+  const go = (t: "dashboard" | "survey" | "buffett") => { setTab(t); try { history.replaceState(null, "", t === "dashboard" ? location.pathname : `#${t}`); } catch {} };
 
   const sorted = useMemo(() => [...stocks].sort((a, b) => sort === "ticker" ? a.ticker.localeCompare(b.ticker) : (aggregate(b) ?? -1) - (aggregate(a) ?? -1)), [stocks, sort]);
   const toggle = (t: string) => setSelected((p) => { const n = new Set(p); n.has(t) ? n.delete(t) : n.add(t); return n; });
@@ -183,6 +184,7 @@ export default function Home() {
           <nav className="tabs" aria-label="Sections">
             <button className={tab === "dashboard" ? "on" : ""} onClick={() => go("dashboard")}>Dashboard</button>
             <button className={tab === "survey" ? "on" : ""} onClick={() => go("survey")}>Survey employees</button>
+            <button className={tab === "buffett" ? "on" : ""} onClick={() => go("buffett")}>Buffett intrinsic value explained</button>
           </nav>
           <div className="top-actions">
             <button className="btn ghost prism-btn" onClick={() => setPrism("")}><i className="pdot" /> PRISM {LATEST.passed}/{LATEST.total} passed</button>
@@ -190,7 +192,9 @@ export default function Home() {
           </div>
         </header>
 
-        {tab === "survey" ? (
+        {tab === "buffett" ? (
+          <Explained />
+        ) : tab === "survey" ? (
           <Survey stocks={stocks} ticker={surveyTicker} setTicker={setSurveyTicker} />
         ) : (
           <>
