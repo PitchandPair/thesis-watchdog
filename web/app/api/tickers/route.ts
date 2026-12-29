@@ -15,7 +15,7 @@ async function listings(): Promise<Listing[]> {
   const r = await fetch(SEC_LIST, {
     headers: { "User-Agent": UA, Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
-    next: { revalidate: 86400 },
+    cache: "no-store", // the list is kept in memory below and answers are cached at the edge
   });
   if (!r.ok) throw new Error(`SEC list returned ${r.status}`);
   const list = parseListings(await r.json());
@@ -32,7 +32,8 @@ export async function GET(req: NextRequest) {
       { results: searchListings(await listings(), q, 8), source: "SEC company tickers list" },
       { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
     );
-  } catch {
+  } catch (e) {
+    console.error("tickers lookup failed:", e instanceof Error ? e.message : e);
     // Don't cache a failure: the next keystroke should try the SEC again.
     return Response.json({ results: [], error: "Company lookup is unavailable right now. You can still add a ticker by typing it." }, { status: 502 });
   }
