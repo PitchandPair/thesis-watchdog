@@ -102,6 +102,23 @@ export default function Home() {
   const [surveyTicker, setSurveyTicker] = useState("NVDA");
 
   const [live, setLive] = useState<{ at?: string; reason?: string } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadLive = async () => {
+    setRefreshing(true);
+    try {
+      const j = await (await fetch("/api/live", { cache: "no-store" })).json();
+      if (!j.live) { setLive((p) => (p?.at ? { ...p, reason: j.reason } : { reason: j.reason })); return; }
+      setStocks((prev) => prev.map((s) => {
+        const u = j.stocks?.[s.ticker];
+        if (!u) return s;
+        const scores = { ...s.scores };
+        for (const [k, v] of Object.entries(u.scores ?? {})) scores[k as keyof typeof scores] = v as number | null;
+        return { ...s, price: u.price ?? s.price, intrinsicValue: u.intrinsicValue, aggregate: u.aggregate ?? s.aggregate, confidence: u.confidence || s.confidence, scores, pending: false };
+      }));
+      setLive({ at: j.asOf });
+    } catch { setLive((p) => (p?.at ? p : { reason: "Could not reach the Sheet" })); }
+    finally { setRefreshing(false); }
+  };
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let list = SAMPLE_STOCKS;
@@ -114,17 +131,7 @@ export default function Home() {
       }
     } catch {}
     setStocks(list); setLoaded(true);
-    fetch("/api/live", { cache: "no-store" }).then((r) => r.json()).then((j) => {
-      if (!j.live) { setLive({ reason: j.reason }); return; }
-      setStocks((prev) => prev.map((s) => {
-        const u = j.stocks?.[s.ticker];
-        if (!u) return s;
-        const scores = { ...s.scores };
-        for (const [k, v] of Object.entries(u.scores ?? {})) scores[k as keyof typeof scores] = v as number | null;
-        return { ...s, price: u.price ?? s.price, intrinsicValue: u.intrinsicValue, aggregate: u.aggregate ?? s.aggregate, confidence: u.confidence || s.confidence, scores, pending: false };
-      }));
-      setLive({ at: j.asOf });
-    }).catch(() => setLive({ reason: "Could not reach the Sheet" }));
+    loadLive();
   }, []);
   useEffect(() => { if (!loaded) return; try { localStorage.setItem(STORE, JSON.stringify(stocks.map((s) => ({ ticker: s.ticker, name: s.name, sector: s.sector })))); } catch {} }, [stocks, loaded]);
   useEffect(() => { const h = () => setTab(location.hash === "#survey" ? "survey" : "dashboard"); h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
@@ -144,9 +151,6 @@ export default function Home() {
             <button className={tab === "survey" ? "on" : ""} onClick={() => go("survey")}>Survey employees</button>
           </nav>
           <div className="top-actions">
-            <a className={`live ${live?.at ? "is-live" : "is-snap"}`} href={sheetUrl("results")} target="_blank" rel="noreferrer"
-              title={live?.at ? "Prices from Google Finance (can be delayed up to 20 minutes). Buffett values from the latest SEC annual report." : `Showing the saved snapshot. ${live?.reason ?? ""}`}>
-              <i /> {live?.at ? `Live from Sheet · loaded ${new Date(live.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Snapshot · ${SYNCED_AT}`}</a>
             <button className="btn ghost prism-btn" onClick={() => setPrism("")}><i className="pdot" /> PRISM {LATEST.passed}/{LATEST.total} passed</button>
             {tab === "dashboard" && <button className="btn primary add-top" onClick={focusAdd}>+ Add stock</button>}
           </div>
@@ -156,7 +160,7 @@ export default function Home() {
           <Survey stocks={stocks} ticker={surveyTicker} setTicker={setSurveyTicker} />
         ) : (
           <>
-            <AskBar stocks={stocks} />
+            <DataBar live={live} refreshing={refreshing} onRefresh={loadLive} />
 
             <AddBar inputRef={addRef} existing={stocks.map((s) => s.ticker)} onAdd={(s) => setStocks((p) => [...p, s])} />
 
@@ -207,6 +211,8 @@ export default function Home() {
               })}
               <button className="card add" onClick={focusAdd}><span>+</span>Add a stock</button>
             </section>
+
+            <AskBar stocks={stocks} />
 
             <p className="disclaimer">Sift shows information and scores only. It is not investment advice. Values tagged demo are placeholders until the Sheet has them.</p>
 
@@ -522,12 +528,6 @@ const LEVELS = [
   { id: "balanced", label: "Balanced", hint: "Good mix of speed and depth" },
   { id: "deep", label: "Deep", hint: "Slowest, most thorough" },
 ] as const;
-const SUGGESTED = [
-  "Which stocks are below their Buffett value?",
-  "Compare CEO approval across my list",
-  "Who has the widest moat and who are their competitors?",
-  "Where is Congress net buying?",
-];
 type AiResult = { answer?: string; model?: string; level?: string; ms?: number; prism_trace?: string; error?: string };
 function AskBar({ stocks }: { stocks: Stock[] }) {
   const [q, setQ] = useState("");
@@ -553,7 +553,6 @@ function AskBar({ stocks }: { stocks: Stock[] }) {
         </div>
         <button className="btn primary" disabled={busy}>{busy ? "Thinking…" : "Ask"}</button>
       </form>
-      {!res && !busy && <div className="suggest">{SUGGESTED.map((x) => <button key={x} onClick={() => ask(x)}>{x}</button>)}</div>}
       {busy && <div className="answer muted">Working on it at {LEVELS.find((l) => l.id === level)?.label} depth…</div>}
       {res && (
         <div className="answer">
@@ -736,6 +735,27 @@ function Survey({ stocks, ticker, setTicker }: { stocks: Stock[]; ticker: string
           {pages > 1 && <div className="pager"><button className="btn ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><span className="muted small">Page {page + 1} of {pages}</span><button className="btn ghost" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</button></div>}
         </div>
       </>}
+    </section>
+  );
+}
+
+function DataBar({ live, refreshing, onRefresh }: { live: { at?: string; reason?: string } | null; refreshing: boolean; onRefresh: () => void }) {
+  const isLive = !!live?.at;
+  const when = isLive ? new Date(live!.at!) : null;
+  const fmt = (d: Date) => d.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <section className={`databar ${isLive ? "is-live" : "is-snap"}`}>
+      <div>
+        <div className="db-label"><i /> {isLive ? "Live data" : "Saved snapshot"}</div>
+        <div className="db-when">Data as of {isLive ? fmt(when!) : SYNCED_AT}</div>
+        <div className="db-note">
+          {isLive
+            ? "Pulled from the Google Sheet just now. Stock prices come from Google Finance and can lag up to 20 minutes. Buffett values come from each company's latest SEC annual report."
+            : "These numbers are frozen at the time above and do not update on their own. Stock prices came from Google Finance and Buffett values from SEC annual reports."}
+          {" "}<a href={sheetUrl("results")} target="_blank" rel="noreferrer">Open the Sheet</a>
+        </div>
+      </div>
+      {isLive && <button className="btn primary db-refresh" onClick={onRefresh} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh data"}</button>}
     </section>
   );
 }
