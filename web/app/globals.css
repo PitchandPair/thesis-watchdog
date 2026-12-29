@@ -312,3 +312,6 @@ a.live:hover { color: var(--text); }
 .val .price { font-size: 26px; }
 .card .card-foot { justify-content: space-between; }
 .card.add { min-height: 200px; }
+.vals { gap: 16px; }
+.val + .val { padding-left: 16px; }
+.val .price { font-size: 23px; white-space: nowrap; }
