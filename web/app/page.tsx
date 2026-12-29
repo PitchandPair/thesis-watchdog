@@ -124,8 +124,8 @@ export default function Home() {
           ...s,
           price: u.price ?? s.price,
           priceAt: u.priceAt,
-          intrinsicValue: u.iv,
-          ivNote: u.iv === null ? (s.pending ? u.ivNote : s.ivNote ?? u.ivNote) : undefined,
+          intrinsicValue: u.iv ?? (/Could not reach/.test(u.ivNote ?? "") ? s.intrinsicValue : null),
+          ivNote: u.iv === null && !(/Could not reach/.test(u.ivNote ?? "") && s.intrinsicValue) ? (s.pending ? u.ivNote : s.ivNote ?? u.ivNote) : undefined,
           secUrl: u.secUrl ?? s.secUrl,
           name: s.pending && s.name === s.ticker && u.name ? u.name : s.name,
           confidence: s.pending ? (u.iv !== null ? "Price and Buffett value only. Add it to the Sheet for full scores." : "Price only. Add it to the Sheet for full scores.") : s.confidence,
@@ -186,8 +186,8 @@ export default function Home() {
           <div className="brand">Sift <span className="tag">Stock Scorecard</span></div>
           <nav className="tabs" aria-label="Sections">
             <button className={tab === "dashboard" ? "on" : ""} onClick={() => go("dashboard")}>Dashboard</button>
-            <button className={tab === "survey" ? "on" : ""} onClick={() => go("survey")}>Survey employees</button>
-            <button className={tab === "buffett" ? "on" : ""} onClick={() => go("buffett")}>Buffett intrinsic value explained</button>
+            <button className={tab === "survey" ? "on" : ""} onClick={() => go("survey")}><span className="long">Survey employees</span><span className="short">Survey</span></button>
+            <button className={tab === "buffett" ? "on" : ""} onClick={() => go("buffett")}><span className="long">Buffett intrinsic value explained</span><span className="short">Buffett explained</span></button>
           </nav>
           <div className="top-actions">
             <button className="btn ghost prism-btn" onClick={() => setPrism("")}><i className="pdot" /> PRISM {LATEST.passed}/{LATEST.total} passed</button>
@@ -223,6 +223,7 @@ export default function Home() {
                 const score = aggregate(s), g = grade(score), up = s.change1d >= 0, isSel = selected.has(s.ticker);
                 return (
                   <article key={s.ticker} className={`card ${isSel ? "sel" : ""}`} onClick={() => setOpen(s)}>
+                    <button className="card-x" aria-label={`Remove ${s.ticker}`} title="Remove" onClick={(e) => { e.stopPropagation(); remove(s.ticker); }}>×</button>
                     <button className={`star ${starred.has(s.ticker) ? "on" : ""}`} aria-label={starred.has(s.ticker) ? `Unstar ${s.ticker}` : `Star ${s.ticker}`} aria-pressed={starred.has(s.ticker)} onClick={(e) => { e.stopPropagation(); toggleStar(s.ticker); }}>{starred.has(s.ticker) ? "★" : "☆"}</button>
                     <div className="card-head">
                       <label className="check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={isSel} onChange={() => toggle(s.ticker)} aria-label={`Select ${s.ticker}`} /></label>
@@ -263,8 +264,8 @@ export default function Home() {
 
             {selected.size > 0 && (
               <div className="dock">
-                <span><b>{selected.size}</b> selected · {[...selected].join(", ")}</span>
-                <div><button className="btn ghost" onClick={() => setSelected(new Set())}>Clear</button><button className="btn primary" onClick={() => setPodcast(true)}>Create AI summary podcast</button></div>
+                <span><b>{selected.size}</b> selected</span>
+                <div><button className="btn ghost" onClick={() => setSelected(new Set())}>Clear</button><button className="btn danger" onClick={() => { const t = new Set(selected); setStocks((p) => p.filter((x) => !t.has(x.ticker))); setSelected(new Set()); }}>Remove {selected.size === 1 ? "stock" : `${selected.size} stocks`}</button></div>
               </div>
             )}
           </>
@@ -274,7 +275,6 @@ export default function Home() {
           onAsk={(q) => { setOpen(null); setPrism(q); }}
           onSurvey={(t) => { setOpen(null); setSurveyTicker(t); go("survey"); }} />}
         {prism !== null && <Prism initial={prism} onClose={() => setPrism(null)} />}
-        {podcast && <Podcast stocks={stocks.filter((s) => selected.has(s.ticker))} onClose={() => setPodcast(false)} />}
         {src && <SourcePanel s={src} onClose={() => setSrc(null)} />}
       </main>
     </SrcCtx.Provider>

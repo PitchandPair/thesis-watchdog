@@ -421,3 +421,34 @@ a.live.is-snap i { background: var(--mid) !important; }
 .star:hover { color: var(--text); }
 .star.on { color: #f1c21b; }
 .add-msg:empty { display: none; }
+
+/* Remove X on cards */
+.card-x { position: absolute; top: 6px; right: 32px; background: none; border: 0; padding: 2px 4px; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; z-index: 2; }
+.card-x:hover { color: var(--down); }
+.card .card-head { padding-right: 46px; }
+.dock .btn.danger { background: transparent; border-left: 1px solid #ffffff40; color: #fff; } .dock .btn.danger:hover { background: var(--down); }
+
+/* Mobile cleanup */
+.seg button, .tabs button, .gp-toggle, .dock span { white-space: nowrap; }
+@media (max-width: 640px) {
+  main { padding-left: 16px; padding-right: 16px; }
+  .top { position: static; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { padding: 0 12px; font-size: 13px; }
+  .tag { display: none; }
+  .databar { padding: 16px; gap: 14px; margin-top: 16px; }
+  .db-when { font-size: 28px; }
+  .db-refresh { height: 52px; }
+  .toolbar { flex-direction: column; align-items: stretch; gap: 12px; }
+  .toolbar-right { flex-direction: column; align-items: stretch; gap: 10px; }
+  .seg { width: 100%; }
+  .seg button { flex: 1; padding: 0 8px; }
+  .gp-toggle { font-size: 13px; }
+  .dock { padding-left: 16px; height: 52px; }
+  .dock span { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 14px; }
+  .dock .btn { height: 52px; padding: 0 14px; font-size: 14px; }
+  .bx-table td, .bx-table th { padding: 10px 8px; }
+}
+.tabs .short { display: none; }
+@media (max-width: 640px) { .tabs .long { display: none; } .tabs .short { display: inline; } }
