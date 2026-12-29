@@ -75,7 +75,7 @@ const ivClass = (s: Stock) => (s.price && s.intrinsicValue ? (s.intrinsicValue >
 function initials(n: string) { return n.replace(/^Dr\.\s*/, "").split(/[\s.]+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase(); }
 
 // Source builders
-const srcPrice = (s: Stock): Source => ({ label: `${s.name} stock price`, value: usd(s.price), tab: "results", cell: `C${s.row}`, note: "From Google Finance through the Sheet (GOOGLEFINANCE formula), which can be delayed up to 20 minutes." });
+const srcPrice = (s: Stock): Source => ({ label: `${s.name} stock price`, value: usd(s.price), tab: "results", cell: `C${s.row}`, note: s.priceAt ? `Yahoo Finance, last trade ${new Date(s.priceAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Updated when you press Refresh.` : "Saved snapshot from the Google Sheet (Google Finance). Press Refresh for the latest." });
 const srcIV = (s: Stock): Source => ({ label: `${s.name} Buffett intrinsic value per share`, value: s.intrinsicValue ? usd(s.intrinsicValue) : s.ivNote ?? "No data", tab: "buffett", cell: `J${rowOn.buffett(s)}`, url: s.secUrl, urlLabel: "SEC filing", note: "Owner earnings grown 8% a year for 10 years, discounted at 10%, plus 3% terminal growth, divided by diluted shares. Change the yellow cells on the Buffett tab to recalculate." });
 const srcGap = (s: Stock): Source => ({ label: `${s.name} price vs Buffett value`, value: gapPct(s) === null ? "No data" : `${gapPct(s)!.toFixed(0)}%`, tab: "results", cell: `E${s.row}` });
 const srcAgg = (s: Stock): Source => ({ label: `${s.name} Sift score (0 to 10)`, value: String(aggregate(s) ?? "—"), tab: "results", cell: `F${s.row}`, note: `${s.confidence}. Weighted average of the metric scores using the Weights tab. Demo values are not included.` });
@@ -103,6 +103,39 @@ export default function Home() {
 
   const [live, setLive] = useState<{ at?: string; reason?: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingT, setLoadingT] = useState<Set<string>>(new Set());
+  const [lastUpdate, setLastUpdate] = useState<string | null>(null);
+  const stocksRef = useRef<Stock[]>([]);
+  const refresh = async (only?: string[]) => {
+    const tickers = only ?? stocksRef.current.map((s) => s.ticker);
+    if (!tickers.length) return;
+    if (!only) setRefreshing(true);
+    setLoadingT((p) => new Set([...p, ...tickers]));
+    try {
+      const j = await (await fetch(`/api/refresh?tickers=${tickers.join(",")}`, { cache: "no-store" })).json();
+      setStocks((prev) => prev.map((s) => {
+        const u = j.stocks?.[s.ticker];
+        if (!u) return s;
+        return {
+          ...s,
+          price: u.price ?? s.price,
+          priceAt: u.priceAt,
+          intrinsicValue: u.iv,
+          ivNote: u.iv === null ? (s.pending ? u.ivNote : s.ivNote ?? u.ivNote) : undefined,
+          secUrl: u.secUrl ?? s.secUrl,
+          name: s.pending && s.name === s.ticker && u.name ? u.name : s.name,
+          confidence: s.pending ? (u.iv !== null ? "Price and Buffett value only. Add it to the Sheet for full scores." : "Price only. Add it to the Sheet for full scores.") : s.confidence,
+          pending: false,
+          fresh: true,
+        };
+      }));
+      if (!only) setLastUpdate(j.asOf);
+    } catch {}
+    finally {
+      setLoadingT((p) => { const n = new Set(p); tickers.forEach((t) => n.delete(t)); return n; });
+      if (!only) setRefreshing(false);
+    }
+  };
   const loadLive = async () => {
     setRefreshing(true);
     try {
@@ -131,8 +164,9 @@ export default function Home() {
       }
     } catch {}
     setStocks(list); setLoaded(true);
-    loadLive();
   }, []);
+  useEffect(() => { stocksRef.current = stocks; }, [stocks]);
+  useEffect(() => { if (loaded) refresh(); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!loaded) return; try { localStorage.setItem(STORE, JSON.stringify(stocks.map((s) => ({ ticker: s.ticker, name: s.name, sector: s.sector })))); } catch {} }, [stocks, loaded]);
   useEffect(() => { const h = () => setTab(location.hash === "#survey" ? "survey" : "dashboard"); h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
   const go = (t: "dashboard" | "survey") => { setTab(t); try { history.replaceState(null, "", t === "survey" ? "#survey" : location.pathname); } catch {} };
@@ -160,9 +194,9 @@ export default function Home() {
           <Survey stocks={stocks} ticker={surveyTicker} setTicker={setSurveyTicker} />
         ) : (
           <>
-            <DataBar live={live} refreshing={refreshing} onRefresh={loadLive} />
+            <DataBar lastUpdate={lastUpdate} refreshing={refreshing} onRefresh={() => refresh()} />
 
-            <AddBar inputRef={addRef} existing={stocks.map((s) => s.ticker)} onAdd={(s) => setStocks((p) => [...p, s])} />
+            <AddBar inputRef={addRef} existing={stocks.map((s) => s.ticker)} onAdd={(s) => { setStocks((p) => [...p, s]); setTimeout(() => refresh([s.ticker]), 0); }} />
 
             <div className="toolbar">
               <h2>Watchlist <span className="muted small">Click any number to see where it came from</span></h2>
@@ -185,7 +219,8 @@ export default function Home() {
                       <div className="id"><div className="ticker">{s.ticker}</div><div className="name">{s.name}</div></div>
                       <Src s={srcAgg(s)}><Ring score={score} /></Src>
                     </div>
-                    <div className="vals">
+                    <div className={`vals ${loadingT.has(s.ticker) ? "is-loading" : ""}`}>
+                      {loadingT.has(s.ticker) && <div className="vals-loading"><span className="spin" /> Loading latest numbers…</div>}
                       <div className="val">
                         <label>Stock price</label>
                         <Src s={srcPrice(s)}><span className="price mono">{usd(s.price)}</span></Src>
@@ -739,23 +774,20 @@ function Survey({ stocks, ticker, setTicker }: { stocks: Stock[]; ticker: string
   );
 }
 
-function DataBar({ live, refreshing, onRefresh }: { live: { at?: string; reason?: string } | null; refreshing: boolean; onRefresh: () => void }) {
-  const isLive = !!live?.at;
-  const when = isLive ? new Date(live!.at!) : null;
-  const fmt = (d: Date) => d.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+function DataBar({ lastUpdate, refreshing, onRefresh }: { lastUpdate: string | null; refreshing: boolean; onRefresh: () => void }) {
+  const when = lastUpdate
+    ? new Date(lastUpdate).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+    : SYNCED_AT;
   return (
-    <section className={`databar ${isLive ? "is-live" : "is-snap"}`}>
+    <section className={`databar ${refreshing ? "is-loading" : lastUpdate ? "is-live" : "is-snap"}`}>
       <div>
-        <div className="db-label"><i /> {isLive ? "Live data" : "Saved snapshot"}</div>
-        <div className="db-when">Data as of {isLive ? fmt(when!) : SYNCED_AT}</div>
-        <div className="db-note">
-          {isLive
-            ? "Pulled from the Google Sheet just now. Stock prices come from Google Finance and can lag up to 20 minutes. Buffett values come from each company's latest SEC annual report."
-            : "These numbers are frozen at the time above and do not update on their own. Stock prices came from Google Finance and Buffett values from SEC annual reports."}
-          {" "}<a href={sheetUrl("results")} target="_blank" rel="noreferrer">Open the Sheet</a>
-        </div>
+        <div className="db-label">Last update</div>
+        <div className="db-when">{refreshing ? "Updating…" : when}</div>
+        <div className="db-note">{refreshing ? "Pulling the latest prices and Buffett values. This can take up to a minute." : "Press Refresh to get the newest numbers."}</div>
       </div>
-      {isLive && <button className="btn primary db-refresh" onClick={onRefresh} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh data"}</button>}
+      <button className="btn primary db-refresh" onClick={onRefresh} disabled={refreshing}>
+        {refreshing ? <><span className="spin" /> Loading…</> : "Refresh"}
+      </button>
     </section>
   );
 }

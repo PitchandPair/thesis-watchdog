@@ -364,3 +364,18 @@ a.live.is-snap i { background: var(--mid) !important; }
 .db-refresh { min-height: 48px; padding: 0 32px; flex: none; }
 .askbar { margin-top: 48px; }
 @media (max-width: 760px) { .databar { flex-direction: column; align-items: stretch; } }
+
+/* Refresh + loading */
+.databar.is-loading { border-left-color: var(--info); }
+.db-label { font-size: 14px; text-transform: none; }
+.db-label i { display: none; }
+.db-when { font-size: clamp(32px, 4.4vw, 52px); }
+.db-refresh { min-height: 64px; padding: 0 48px; font-size: 18px; gap: 12px; }
+.db-refresh:disabled { background: var(--blue); opacity: .85; cursor: progress; }
+.spin { width: 16px; height: 16px; border: 2px solid #ffffff55; border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+.vals { position: relative; }
+.vals.is-loading .val { opacity: .25; }
+.vals-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--text); z-index: 1; }
+.vals-loading .spin { border-color: #ffffff33; border-top-color: var(--info); }

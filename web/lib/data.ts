@@ -45,7 +45,7 @@ export type Stock = {
   news?: { positive: number; neutral: number; negative: number; headlines: Headline[] };
   // demo-only fields
   change1d: number; spark: number[]; trendOdds?: number; ceoPromise?: "Delivered" | "Behind" | "Over achieved"; comp30d?: number[];
-  pending?: boolean;
+  pending?: boolean; priceAt?: string; fresh?: boolean;
 };
 
 // Deterministic demo series so the look is stable between visits.
