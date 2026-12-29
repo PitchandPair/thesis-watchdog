@@ -23,6 +23,9 @@ async function price(t: string): Promise<{ price: number | null; at?: string; na
   } catch { return { price: null }; }
 }
 
+// Ordinary shares per US-listed ADR.
+const ADR_RATIO: Record<string, number> = { TSM: 5 };
+
 function parseCsv(text: string): string[][] {
   const rows: string[][] = []; let row: string[] = []; let cell = ""; let q = false;
   for (let i = 0; i < text.length; i++) {
@@ -43,14 +46,23 @@ async function values(tickers: string[]): Promise<Record<string, IV>> {
     const r = await fetch(`${BACKEND}/api/sheet?tab=buffett&tickers=${need.map(encodeURIComponent).join(",")}`, { cache: "no-store", signal: AbortSignal.timeout(100000) });
     const [head, ...rows] = parseCsv(await r.text());
     const col = (n: string) => head.indexOf(n);
+    // Foreign filers (ASML in EUR, for example): convert at today's exchange rate.
+    const curs = [...new Set(rows.map((x) => (x[col("currency")] || "USD").toUpperCase()).filter((c) => /^[A-Z]{3}$/.test(c) && c !== "USD"))];
+    const fx: Record<string, number | null> = { USD: 1 };
+    await Promise.all(curs.map(async (c) => { fx[c] = (await price(`${c}USD=X`)).price; }));
     for (const row of rows) {
       const t = row[col("ticker")]; if (!t) continue;
-      const n = Number(row[col("intrinsic_value_per_share")]);
-      const v: IV = row[col("status")] === "ok" && row[col("intrinsic_value_per_share")] !== "" && Number.isFinite(n)
-        ? { iv: Math.round(n * 100) / 100, secUrl: row[col("source_url")] || undefined, fy: row[col("fiscal_year_end")] || undefined }
-        : { iv: null, note: row[col("data_gap")] || "No Buffett value", secUrl: row[col("source_url")] || undefined };
+      // SEC values are per ordinary share in the filing currency. Convert to one US-listed share.
+      const ratio = ADR_RATIO[t] ?? 1, cur = (row[col("currency")] || "USD").toUpperCase();
+      const rate = fx[cur] ?? null;
+      const n = Number(row[col("intrinsic_value_per_share")]) * ratio * (rate ?? NaN);
+      const v: IV = rate === null
+        ? { iv: null, note: `Filed in ${cur}. Could not get the exchange rate. Try Refresh again.`, secUrl: row[col("source_url")] || undefined }
+        : row[col("status")] === "ok" && row[col("intrinsic_value_per_share")] !== "" && Number.isFinite(n)
+        ? { iv: Math.round(n * 100) / 100, ...(cur !== "USD" ? { note: `Converted from ${cur} at ${rate!.toFixed(4)}` } : {}), secUrl: row[col("source_url")] || undefined, fy: row[col("fiscal_year_end")] || undefined }
+        : { iv: null, note: /not found in the SEC/i.test(row[col("data_gap")] || "") ? "Buffett value not available yet" : row[col("data_gap")] || "No Buffett value", secUrl: row[col("source_url")] || undefined };
       out[t] = v;
-      if (!/Could not reach/.test(v.note ?? "")) ivCache.set(t, { at: Date.now(), v }); // never keep a failed pull
+      if (!/Could not reach|Could not get/.test(v.note ?? "")) ivCache.set(t, { at: Date.now(), v }); // never keep a failed pull
     }
   } catch { for (const t of need) out[t] ??= { iv: null, note: "Could not reach the Sift backend. Try Refresh again." }; }
   return out;
