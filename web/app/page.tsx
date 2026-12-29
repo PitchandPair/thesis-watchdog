@@ -8,7 +8,7 @@ import { VOICES, buildScript } from "@/lib/podcast";
 import { CHECKLIST, GUARDRAILS, LATEST, PRISM_RUNS } from "@/lib/prism";
 import { md } from "@/lib/md";
 
-const STORE = "sift.stocks.v2";
+const STORE = "sift.watch.v3"; // saves only the watchlist (tickers), never the data, so values are always the latest
 
 // ---------- Click-for-source ----------
 const SrcCtx = createContext<(s: Source) => void>(() => {});
@@ -75,7 +75,7 @@ const ivClass = (s: Stock) => (s.price && s.intrinsicValue ? (s.intrinsicValue >
 function initials(n: string) { return n.replace(/^Dr\.\s*/, "").split(/[\s.]+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase(); }
 
 // Source builders
-const srcPrice = (s: Stock): Source => ({ label: `${s.name} stock price`, value: usd(s.price), tab: "results", cell: `C${s.row}`, note: "Price as recorded in the Sheet when it last refreshed." });
+const srcPrice = (s: Stock): Source => ({ label: `${s.name} stock price`, value: usd(s.price), tab: "results", cell: `C${s.row}`, note: "From Google Finance through the Sheet (GOOGLEFINANCE formula), which can be delayed up to 20 minutes." });
 const srcIV = (s: Stock): Source => ({ label: `${s.name} Buffett intrinsic value per share`, value: s.intrinsicValue ? usd(s.intrinsicValue) : s.ivNote ?? "No data", tab: "buffett", cell: `J${rowOn.buffett(s)}`, url: s.secUrl, urlLabel: "SEC filing", note: "Owner earnings grown 8% a year for 10 years, discounted at 10%, plus 3% terminal growth, divided by diluted shares. Change the yellow cells on the Buffett tab to recalculate." });
 const srcGap = (s: Stock): Source => ({ label: `${s.name} price vs Buffett value`, value: gapPct(s) === null ? "No data" : `${gapPct(s)!.toFixed(0)}%`, tab: "results", cell: `E${s.row}` });
 const srcAgg = (s: Stock): Source => ({ label: `${s.name} Sift score (0 to 10)`, value: String(aggregate(s) ?? "—"), tab: "results", cell: `F${s.row}`, note: `${s.confidence}. Weighted average of the metric scores using the Weights tab. Demo values are not included.` });
@@ -101,8 +101,32 @@ export default function Home() {
   const [tab, setTab] = useState<"dashboard" | "survey">("dashboard");
   const [surveyTicker, setSurveyTicker] = useState("NVDA");
 
-  useEffect(() => { try { const raw = localStorage.getItem(STORE); if (raw) setStocks(JSON.parse(raw)); } catch {} }, []);
-  useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(stocks)); } catch {} }, [stocks]);
+  const [live, setLive] = useState<{ at?: string; reason?: string } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let list = SAMPLE_STOCKS;
+    try {
+      localStorage.removeItem("sift.stocks.v2");
+      const raw = localStorage.getItem(STORE);
+      if (raw) {
+        const saved = JSON.parse(raw) as { ticker: string; name: string; sector?: string }[];
+        list = saved.map((w) => SAMPLE_STOCKS.find((s) => s.ticker === w.ticker) ?? pendingStock(w.ticker, w.name, w.sector));
+      }
+    } catch {}
+    setStocks(list); setLoaded(true);
+    fetch("/api/live", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (!j.live) { setLive({ reason: j.reason }); return; }
+      setStocks((prev) => prev.map((s) => {
+        const u = j.stocks?.[s.ticker];
+        if (!u) return s;
+        const scores = { ...s.scores };
+        for (const [k, v] of Object.entries(u.scores ?? {})) scores[k as keyof typeof scores] = v as number | null;
+        return { ...s, price: u.price ?? s.price, intrinsicValue: u.intrinsicValue, aggregate: u.aggregate ?? s.aggregate, confidence: u.confidence || s.confidence, scores, pending: false };
+      }));
+      setLive({ at: j.asOf });
+    }).catch(() => setLive({ reason: "Could not reach the Sheet" }));
+  }, []);
+  useEffect(() => { if (!loaded) return; try { localStorage.setItem(STORE, JSON.stringify(stocks.map((s) => ({ ticker: s.ticker, name: s.name, sector: s.sector })))); } catch {} }, [stocks, loaded]);
   useEffect(() => { const h = () => setTab(location.hash === "#survey" ? "survey" : "dashboard"); h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
   const go = (t: "dashboard" | "survey") => { setTab(t); try { history.replaceState(null, "", t === "survey" ? "#survey" : location.pathname); } catch {} };
 
@@ -120,7 +144,9 @@ export default function Home() {
             <button className={tab === "survey" ? "on" : ""} onClick={() => go("survey")}>Survey employees</button>
           </nav>
           <div className="top-actions">
-            <a className="live" href={sheetUrl("results")} target="_blank" rel="noreferrer"><i /> Synced from Sheet · {SYNCED_AT}</a>
+            <a className={`live ${live?.at ? "is-live" : "is-snap"}`} href={sheetUrl("results")} target="_blank" rel="noreferrer"
+              title={live?.at ? "Prices from Google Finance (can be delayed up to 20 minutes). Buffett values from the latest SEC annual report." : `Showing the saved snapshot. ${live?.reason ?? ""}`}>
+              <i /> {live?.at ? `Live from Sheet · loaded ${new Date(live.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Snapshot · ${SYNCED_AT}`}</a>
             <button className="btn ghost prism-btn" onClick={() => setPrism("")}><i className="pdot" /> PRISM {LATEST.passed}/{LATEST.total} passed</button>
             {tab === "dashboard" && <button className="btn primary add-top" onClick={focusAdd}>+ Add stock</button>}
           </div>

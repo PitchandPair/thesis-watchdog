@@ -348,3 +348,6 @@ span.src.gp-row b { font-size: 14px; font-weight: 500; color: var(--text); }
 .gp-toggle input { width: 16px; height: 16px; accent-color: var(--text); }
 .vals { border-bottom: 1px solid var(--bs); margin-bottom: 12px; }
 span.src.gp-row { margin-top: -12px; padding-top: 12px; }
+
+a.live.is-live i { background: var(--up) !important; box-shadow: 0 0 6px var(--up); }
+a.live.is-snap i { background: var(--mid) !important; }
