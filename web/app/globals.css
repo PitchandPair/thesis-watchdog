@@ -298,3 +298,17 @@ a.live:hover { color: var(--text); }
 .pager .btn { border: 1px solid var(--bs); }
 @media (max-width: 900px) { .setup-grid { grid-template-columns: 1fr 1fr; } .steps { grid-template-columns: 1fr; } .totals { grid-template-columns: 1fr 1fr; } .tabs { margin-left: 0; } }
 @media (max-width: 760px) { .top { flex-wrap: wrap; height: auto; } .tabs { order: 3; width: 100%; } .srcpanel { right: 16px; bottom: 16px; } }
+
+/* Price next to Buffett value on cards */
+.vals { display: flex; align-items: flex-end; gap: 24px; margin: 16px 0 6px; }
+.val { display: grid; gap: 2px; min-width: 0; }
+.val label { font-size: 11px; color: var(--muted); letter-spacing: .32px; }
+.val .price { font-size: 22px; }
+.val + .val { padding-left: 24px; border-left: 1px solid var(--bs); }
+.vals .spark-wrap { margin-left: auto; align-self: center; }
+.vals .spark { width: 72px; }
+
+.vals { margin: 20px 0 16px; padding: 16px 0; border-top: 1px solid var(--bs); border-bottom: 1px solid var(--bs); }
+.val .price { font-size: 26px; }
+.card .card-foot { justify-content: space-between; }
+.card.add { min-height: 200px; }

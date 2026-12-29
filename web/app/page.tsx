@@ -64,6 +64,13 @@ function ValueGap({ s }: { s: Stock }) {
   const above = p >= 0, diff = Math.abs((s.price ?? 0) - (s.intrinsicValue ?? 0));
   return <span className={above ? "neg" : "pos"}>{above ? "Above" : "Below"} value · {usd(diff)} ({Math.abs(p).toFixed(0)}%)</span>;
 }
+function Verdict({ s }: { s: Stock }) {
+  const p = gapPct(s);
+  if (p === null) return <span className="muted">{s.ivNote ?? "Value pending"}</span>;
+  return p >= 0
+    ? <span className="neg">Price is {Math.abs(p).toFixed(0)}% above value</span>
+    : <span className="pos">Price is {Math.abs(p).toFixed(0)}% below value</span>;
+}
 const ivClass = (s: Stock) => (s.price && s.intrinsicValue ? (s.intrinsicValue >= s.price ? "pos" : "neg") : "");
 function initials(n: string) { return n.replace(/^Dr\.\s*/, "").split(/[\s.]+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase(); }
 
@@ -148,28 +155,17 @@ export default function Home() {
                       <div className="id"><div className="ticker">{s.ticker}</div><div className="name">{s.name}</div></div>
                       <Src s={srcAgg(s)}><Ring score={score} /></Src>
                     </div>
-                    <div className="price-row">
-                      <Src s={srcPrice(s)}><span className="price mono">{usd(s.price)}</span></Src>
-                      <Src s={{ label: `${s.name} 1-day change`, value: `${s.change1d}%`, demo: true, note: "The Sheet doesn't track daily price moves yet." }}><span className={`chg mono ${up ? "pos" : "neg"}`}>{up ? "+" : ""}{s.change1d.toFixed(2)}%</span></Src>
-                      <Src s={{ label: `${s.name} price trend`, value: "10 points", demo: true, note: "The Sheet has no price history yet." }} className="spark-wrap"><Spark data={s.spark} up={up} /></Src>
+                    <div className="vals">
+                      <div className="val">
+                        <label>Stock price</label>
+                        <Src s={srcPrice(s)}><span className="price mono">{usd(s.price)}</span></Src>
+                      </div>
+                      <div className="val">
+                        <label>Buffett intrinsic value</label>
+                        <Src s={srcIV(s)}><span className={`price mono ${ivClass(s) || "muted"}`}>{s.intrinsicValue ? usd(s.intrinsicValue) : "N/A"}</span></Src>
+                      </div>
                     </div>
-                    <div className="gap"><Src s={srcGap(s)}><ValueGap s={s} /></Src>{s.news && <span className="muted"> · News {s.scores.news ?? "—"}/10</span>}</div>
-                    <div className="bars">
-                      {SECTIONS.slice(0, 4).map((k) => {
-                        const sc = scoreOf(s, k.key);
-                        return (
-                          <Src key={k.key} s={srcScore(s, k)} className="bar">
-                            <span>{k.label}</span><div className="track"><div className="fill" style={{ width: `${(sc.v ?? 0) * 10}%` }} /></div><em className="mono">{sc.v ?? "—"}</em>
-                          </Src>
-                        );
-                      })}
-                    </div>
-                    {s.glassdoor && (
-                      <Src s={{ label: `${s.name} CEO approval (Glassdoor)`, value: s.glassdoor.approval !== null ? `${s.glassdoor.approval}%` : "Not shown", tab: "feedback", cell: `D${rowOn.feedback(s)}`, url: s.glassdoor.url, urlLabel: "Glassdoor page", note: s.glassdoor.note ?? "One-time pull on 2026-11-21 via Bright Data." }} className="card-ceo">
-                        <span className="avatar sm">{s.glassdoor.approval !== null ? initials(s.glassdoor.ceo) : "—"}</span><span>{s.glassdoor.ceo}</span><span className="muted mono">★ {s.glassdoor.rating}{s.glassdoor.approval !== null ? ` · ${s.glassdoor.approval}%` : ""}</span>
-                      </Src>
-                    )}
-                    <div className="card-foot"><span className={`pill tone-${g.tone}`}>{g.label}</span><span className="muted small">{s.sector}</span><span className="more">Details →</span></div>
+                    <div className="card-foot"><span className="muted small">{s.intrinsicValue ? (ivClass(s) === "pos" ? "Price below value" : "Price above value") : s.ivNote ? "No Buffett value" : ""}</span><span className="more">Details →</span></div>
                   </article>
                 );
               })}
