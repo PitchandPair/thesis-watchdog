@@ -339,7 +339,7 @@ function Detail({ s, onClose, onRemove, onAsk, onSurvey }: { s: Stock; onClose: 
 }
 
 function RowDetail({ s, k }: { s: Stock; k: (typeof SECTIONS)[number]["key"] }) {
-  if (k === "buffett") return <div className="rd"><span>Price <b className="mono">{usd(s.price)}</b></span><span>Intrinsic <b className={`mono ${ivClass(s)}`}>{s.intrinsicValue ? usd(s.intrinsicValue) : "N/A"}</b></span><ValueGap s={s} /></div>;
+  if (k === "buffett") return <div className="rd"><span>Price <b className="mono">{usd(s.price)}</b></span><span>Intrinsic <b className={`mono ${ivClass(s)}`}>{s.intrinsicValue ? usd(s.intrinsicValue) : "N/A"}</b></span></div>;
   if (k === "moat" && s.moat) return <div className="rd"><span className="tag-blue">{s.moat.label}</span><span>{s.moat.reason}</span></div>;
   if (k === "competition" && s.moat) return (
     <div className="rd"><span className="tag-blue">{s.moat.structure}</span><span className="muted">{s.moat.structureReason}</span>
