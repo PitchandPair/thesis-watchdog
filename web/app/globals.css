@@ -342,3 +342,9 @@ a.live:hover { color: var(--text); }
 span.src.gp-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; font-size: 12px; color: var(--text2); margin: -4px 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--bs); }
 span.src.gp-row b { font-size: 14px; font-weight: 500; color: var(--text); }
 .vals { border-bottom: 0; margin-bottom: 0; }
+
+.toolbar-right { display: flex; align-items: center; gap: 16px; }
+.gp-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text2); cursor: pointer; }
+.gp-toggle input { width: 16px; height: 16px; accent-color: var(--text); }
+.vals { border-bottom: 1px solid var(--bs); margin-bottom: 12px; }
+span.src.gp-row { margin-top: -12px; padding-top: 12px; }

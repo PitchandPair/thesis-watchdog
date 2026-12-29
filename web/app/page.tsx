@@ -93,6 +93,9 @@ export default function Home() {
   const focusAdd = () => { addRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); addRef.current?.focus({ preventScroll: true }); };
   const [podcast, setPodcast] = useState(false);
   const [sort, setSort] = useState<"score" | "ticker">("score");
+  const [showGP, setShowGP] = useState(false);
+  useEffect(() => { try { setShowGP(localStorage.getItem("sift.showGP") === "1"); } catch {} }, []);
+  const toggleGP = (v: boolean) => { setShowGP(v); try { localStorage.setItem("sift.showGP", v ? "1" : "0"); } catch {} };
   const [prism, setPrism] = useState<string | null>(null);
   const [src, setSrc] = useState<Source | null>(null);
   const [tab, setTab] = useState<"dashboard" | "survey">("dashboard");
@@ -133,9 +136,12 @@ export default function Home() {
 
             <div className="toolbar">
               <h2>Watchlist <span className="muted small">Click any number to see where it came from</span></h2>
+              <div className="toolbar-right">
+              <label className="gp-toggle"><input type="checkbox" checked={showGP} onChange={(e) => toggleGP(e.target.checked)} /> Show Graham + Piotroski</label>
               <div className="seg">
                 <button className={sort === "score" ? "on" : ""} onClick={() => setSort("score")}>By score</button>
                 <button className={sort === "ticker" ? "on" : ""} onClick={() => setSort("ticker")}>A–Z</button>
+              </div>
               </div>
             </div>
 
@@ -159,7 +165,7 @@ export default function Home() {
                         <Src s={srcIV(s)}><span className={`price mono ${ivClass(s) || "muted"}`}>{s.intrinsicValue ? usd(s.intrinsicValue) : "N/A"}</span></Src>
                       </div>
                     </div>
-                    {(() => {
+                    {showGP && (() => {
                       const k = SECTIONS.find((x) => x.key === "graham")!, sc = scoreOf(s, "graham");
                       return (
                         <Src s={srcScore(s, k)} className="gp-row">
