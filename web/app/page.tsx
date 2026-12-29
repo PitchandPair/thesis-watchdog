@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   SAMPLE_STOCKS, SECTIONS, SYNCED_AT, TAB_NAMES, WEIGHT, Source, Stock, aggregate, grade, rowOn, scoreOf, sheetUrl, usd,
 } from "@/lib/data";
@@ -89,7 +89,8 @@ export default function Home() {
   const [stocks, setStocks] = useState<Stock[]>(SAMPLE_STOCKS);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Stock | null>(null);
-  const [adding, setAdding] = useState(false);
+  const addRef = useRef<HTMLInputElement>(null);
+  const focusAdd = () => { addRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); addRef.current?.focus({ preventScroll: true }); };
   const [podcast, setPodcast] = useState(false);
   const [sort, setSort] = useState<"score" | "ticker">("score");
   const [prism, setPrism] = useState<string | null>(null);
@@ -105,8 +106,6 @@ export default function Home() {
   const sorted = useMemo(() => [...stocks].sort((a, b) => sort === "ticker" ? a.ticker.localeCompare(b.ticker) : (aggregate(b) ?? -1) - (aggregate(a) ?? -1)), [stocks, sort]);
   const toggle = (t: string) => setSelected((p) => { const n = new Set(p); n.has(t) ? n.delete(t) : n.add(t); return n; });
   const remove = (t: string) => { setStocks((p) => p.filter((s) => s.ticker !== t)); setSelected((p) => { const n = new Set(p); n.delete(t); return n; }); setOpen(null); };
-  const scored = stocks.map(aggregate).filter((x): x is number => x !== null);
-  const avg = scored.length ? (scored.reduce((a, b) => a + b, 0) / scored.length).toFixed(1) : "—";
 
   return (
     <SrcCtx.Provider value={setSrc}>
@@ -120,7 +119,7 @@ export default function Home() {
           <div className="top-actions">
             <a className="live" href={sheetUrl("results")} target="_blank" rel="noreferrer"><i /> Synced from Sheet · {SYNCED_AT}</a>
             <button className="btn ghost prism-btn" onClick={() => setPrism("")}><i className="pdot" /> PRISM {LATEST.passed}/{LATEST.total} passed</button>
-            {tab === "dashboard" && <button className="btn ghost" onClick={() => setAdding(true)}>+ Add stock</button>}
+            {tab === "dashboard" && <button className="btn primary add-top" onClick={focusAdd}>+ Add stock</button>}
           </div>
         </header>
 
@@ -130,12 +129,7 @@ export default function Home() {
           <>
             <AskBar stocks={stocks} />
 
-            <section className="summary">
-              <div className="stat"><label>Tracked</label><b>{stocks.length}</b></div>
-              <div className="stat"><label>Avg Sift score</label><b>{avg}</b></div>
-              <div className="stat"><label>Below Buffett value</label><b>{stocks.filter((s) => s.price && s.intrinsicValue && s.intrinsicValue > s.price).length}</b></div>
-              <div className="stat"><label>Scoring metrics</label><b>{SECTIONS.length}</b></div>
-            </section>
+            <AddBar inputRef={addRef} existing={stocks.map((s) => s.ticker)} onAdd={(s) => setStocks((p) => [...p, s])} />
 
             <div className="toolbar">
               <h2>Watchlist <span className="muted small">Click any number to see where it came from</span></h2>
@@ -169,7 +163,7 @@ export default function Home() {
                   </article>
                 );
               })}
-              <button className="card add" onClick={() => setAdding(true)}><span>+</span>Add a stock</button>
+              <button className="card add" onClick={focusAdd}><span>+</span>Add a stock</button>
             </section>
 
             <p className="disclaimer">Sift shows information and scores only. It is not investment advice. Values tagged demo are placeholders until the Sheet has them.</p>
@@ -187,7 +181,6 @@ export default function Home() {
           onAsk={(q) => { setOpen(null); setPrism(q); }}
           onSurvey={(t) => { setOpen(null); setSurveyTicker(t); go("survey"); }} />}
         {prism !== null && <Prism initial={prism} onClose={() => setPrism(null)} />}
-        {adding && <AddStock onClose={() => setAdding(false)} existing={stocks.map((s) => s.ticker)} onAdd={(s) => { setStocks((p) => [...p, s]); setAdding(false); }} />}
         {podcast && <Podcast stocks={stocks.filter((s) => selected.has(s.ticker))} onClose={() => setPodcast(false)} />}
         {src && <SourcePanel s={src} onClose={() => setSrc(null)} />}
       </main>
@@ -358,26 +351,93 @@ function RowDetail({ s, k }: { s: Stock; k: (typeof SECTIONS)[number]["key"] }) 
   return null;
 }
 
-function AddStock({ onClose, onAdd, existing }: { onClose: () => void; onAdd: (s: Stock) => void; existing: string[] }) {
-  const [ticker, setTicker] = useState(""); const [name, setName] = useState(""); const [err, setErr] = useState("");
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const t = ticker.trim().toUpperCase();
-    if (!/^[A-Z.]{1,6}$/.test(t)) return setErr("Enter a valid ticker (e.g. KLAC).");
-    if (existing.includes(t)) return setErr(`${t} is already on your watchlist.`);
-    onAdd({ ticker: t, name: name.trim() || t, sector: "Awaiting Sheet sync", row: 0, price: null, intrinsicValue: null, aggregate: null, confidence: "Not in the Sheet yet", scores: {}, summary: "", change1d: 0, spark: [], pending: true });
+// ---------- Add a stock: type a ticker or a company name ----------
+type Hit = { ticker: string; name: string };
+const pendingStock = (ticker: string, name: string): Stock => ({ ticker, name: name || ticker, sector: "Awaiting Sheet sync", row: 0, price: null, intrinsicValue: null, aggregate: null, confidence: "Not in the Sheet yet", scores: {}, summary: "", change1d: 0, spark: [], pending: true });
+
+function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (s: Stock) => void; existing: string[] }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [active, setActive] = useState(0);
+  const [show, setShow] = useState(false);
+  const [state, setState] = useState<"idle" | "loading" | "done" | "down">("idle");
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const text = q.trim();
+
+  // Look up matches a moment after the person stops typing; ignore answers to older keystrokes.
+  useEffect(() => {
+    if (!text) { setHits([]); setState("idle"); return; }
+    let stale = false;
+    setState("loading");
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/tickers?q=${encodeURIComponent(text)}`);
+        const j = await r.json();
+        if (stale) return;
+        setHits(Array.isArray(j.results) ? j.results : []); setActive(0); setState(r.ok ? "done" : "down");
+      } catch { if (!stale) { setHits([]); setState("down"); } }
+    }, 160);
+    return () => { stale = true; clearTimeout(t); };
+  }, [text]);
+
+  const add = (ticker: string, name: string) => {
+    if (existing.includes(ticker)) { setMsg({ text: `${ticker} is already on your watchlist.`, ok: false }); return; }
+    onAdd(pendingStock(ticker, name));
+    setQ(""); setHits([]); setShow(false);
+    setMsg({ text: `Added ${name || ticker} (${ticker}).`, ok: true });
   };
+  // Only when the company list can't be reached: accept a typed ticker as it is.
+  const typed = text.toUpperCase();
+  const canType = state === "down" && /^[A-Z][A-Z.-]{0,6}$/.test(typed);
+  const submit = () => {
+    const h = hits[active];
+    if (h) return add(h.ticker, h.name);
+    if (canType) return add(typed, "");
+    if (text && state === "done") setMsg({ text: `No listed company matches "${text}".`, ok: false });
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setShow(true); setActive((i) => Math.min(i + 1, hits.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+    else if (e.key === "Escape") setShow(false);
+  };
+  const open = show && !!text;
+
   return (
-    <Modal onClose={onClose}>
-      <h3>Add a stock</h3>
-      <p className="muted small">Add the ticker to the Results tab of your Sheet too; it's scored on the next sync.</p>
-      <form onSubmit={submit} className="form">
-        <label>Ticker<input autoFocus value={ticker} onChange={(e) => { setTicker(e.target.value); setErr(""); }} placeholder="KLAC" /></label>
-        <label>Company name <span className="muted">(optional)</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="KLA Corp" /></label>
-        {err && <div className="neg small">{err}</div>}
-        <div className="row"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary">Add to watchlist</button></div>
+    <section className="addbar">
+      <form className="add-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <label htmlFor="add-stock" className="add-label">Add a stock</label>
+        <div className="add-field">
+          <input id="add-stock" ref={inputRef} value={q} autoComplete="off" spellCheck={false}
+            role="combobox" aria-expanded={open} aria-controls="add-list" aria-autocomplete="list"
+            aria-activedescendant={open && hits[active] ? `add-opt-${hits[active].ticker}` : undefined}
+            placeholder="Type a ticker or company name, like KLAC or Apple"
+            onChange={(e) => { setQ(e.target.value); setShow(true); setMsg(null); }}
+            onFocus={() => setShow(true)} onBlur={() => setTimeout(() => setShow(false), 150)} onKeyDown={onKey} />
+          {open && (
+            <ul id="add-list" className="add-list" role="listbox">
+              {hits.map((h, i) => {
+                const have = existing.includes(h.ticker);
+                return (
+                  <li key={h.ticker} id={`add-opt-${h.ticker}`} role="option" aria-selected={i === active}
+                    className={`${i === active ? "on" : ""} ${have ? "have" : ""}`}
+                    onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); add(h.ticker, h.name); }}>
+                    <b className="mono">{h.ticker}</b><span>{h.name}</span>
+                    <span className="muted small">{have ? "On your watchlist" : i === active ? "Add ↵" : ""}</span>
+                  </li>
+                );
+              })}
+              {!hits.length && state === "loading" && <li className="note">Looking up companies…</li>}
+              {!hits.length && state === "done" && <li className="note">No listed company matches "{text}".</li>}
+              {state === "down" && <li className="note">Company lookup is unavailable right now.{canType ? ` Press Enter to add ${typed} as typed.` : " Type the ticker to add it."}</li>}
+            </ul>
+          )}
+        </div>
+        <button className="btn primary" disabled={!text}>Add</button>
       </form>
-    </Modal>
+      <div className={`add-msg small ${msg ? (msg.ok ? "pos" : "neg") : "muted"}`} role="status">
+        {msg ? msg.text : "Company names and tickers come from the SEC's list of listed companies."}
+      </div>
+    </section>
   );
 }
 
