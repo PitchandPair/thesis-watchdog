@@ -93,7 +93,10 @@ export default function Home() {
   const addRef = useRef<HTMLInputElement>(null);
   const focusAdd = () => { addRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); addRef.current?.focus({ preventScroll: true }); };
   const [podcast, setPodcast] = useState(false);
-  const [sort, setSort] = useState<"score" | "ticker">("score");
+  const [sort, setSort] = useState<"score" | "ticker" | "starred">("score");
+  const [starred, setStarred] = useState<Set<string>>(new Set());
+  useEffect(() => { try { setStarred(new Set(JSON.parse(localStorage.getItem("sift.starred") || "[]"))); } catch {} }, []);
+  const toggleStar = (t: string) => setStarred((p) => { const n = new Set(p); n.has(t) ? n.delete(t) : n.add(t); try { localStorage.setItem("sift.starred", JSON.stringify([...n])); } catch {} return n; });
   const [showGP, setShowGP] = useState(false);
   useEffect(() => { try { setShowGP(localStorage.getItem("sift.showGP") === "1"); } catch {} }, []);
   const toggleGP = (v: boolean) => { setShowGP(v); try { localStorage.setItem("sift.showGP", v ? "1" : "0"); } catch {} };
@@ -172,7 +175,7 @@ export default function Home() {
   useEffect(() => { const h = () => setTab(location.hash === "#survey" ? "survey" : location.hash === "#buffett" ? "buffett" : "dashboard"); h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
   const go = (t: "dashboard" | "survey" | "buffett") => { setTab(t); try { history.replaceState(null, "", t === "dashboard" ? location.pathname : `#${t}`); } catch {} };
 
-  const sorted = useMemo(() => [...stocks].sort((a, b) => sort === "ticker" ? a.ticker.localeCompare(b.ticker) : (aggregate(b) ?? -1) - (aggregate(a) ?? -1)), [stocks, sort]);
+  const sorted = useMemo(() => (sort === "starred" ? stocks.filter((x) => starred.has(x.ticker)) : [...stocks]).sort((a, b) => sort === "ticker" ? a.ticker.localeCompare(b.ticker) : (aggregate(b) ?? -1) - (aggregate(a) ?? -1)), [stocks, sort, starred]);
   const toggle = (t: string) => setSelected((p) => { const n = new Set(p); n.has(t) ? n.delete(t) : n.add(t); return n; });
   const remove = (t: string) => { setStocks((p) => p.filter((s) => s.ticker !== t)); setSelected((p) => { const n = new Set(p); n.delete(t); return n; }); setOpen(null); };
 
@@ -203,21 +206,24 @@ export default function Home() {
             <AddBar inputRef={addRef} existing={stocks.map((s) => s.ticker)} onAdd={(s) => { setStocks((p) => [...p, s]); setTimeout(() => refresh([s.ticker]), 0); }} />
 
             <div className="toolbar">
-              <h2>Watchlist <span className="muted small">Click any number to see where it came from</span></h2>
+              <h2>Watchlist</h2>
               <div className="toolbar-right">
               <label className="gp-toggle"><input type="checkbox" checked={showGP} onChange={(e) => toggleGP(e.target.checked)} /> Show Graham + Piotroski</label>
               <div className="seg">
                 <button className={sort === "score" ? "on" : ""} onClick={() => setSort("score")}>By score</button>
                 <button className={sort === "ticker" ? "on" : ""} onClick={() => setSort("ticker")}>A–Z</button>
+                <button className={sort === "starred" ? "on" : ""} onClick={() => setSort("starred")}>★ Starred</button>
               </div>
               </div>
             </div>
 
+            {sort === "starred" && sorted.length === 0 && <p className="muted">No starred stocks yet. Tap ☆ on a card.</p>}
             <section className="grid">
               {sorted.map((s) => {
                 const score = aggregate(s), g = grade(score), up = s.change1d >= 0, isSel = selected.has(s.ticker);
                 return (
                   <article key={s.ticker} className={`card ${isSel ? "sel" : ""}`} onClick={() => setOpen(s)}>
+                    <button className={`star ${starred.has(s.ticker) ? "on" : ""}`} aria-label={starred.has(s.ticker) ? `Unstar ${s.ticker}` : `Star ${s.ticker}`} aria-pressed={starred.has(s.ticker)} onClick={(e) => { e.stopPropagation(); toggleStar(s.ticker); }}>{starred.has(s.ticker) ? "★" : "☆"}</button>
                     <div className="card-head">
                       <label className="check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={isSel} onChange={() => toggle(s.ticker)} aria-label={`Select ${s.ticker}`} /></label>
                       <div className="id"><div className="ticker">{s.ticker}</div><div className="name">{s.name}</div></div>
@@ -523,7 +529,7 @@ function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLI
         <button className="btn primary" disabled={!text}>Add</button>
       </form>
       <div className={`add-msg small ${msg ? (msg.ok ? "pos" : "neg") : "muted"}`} role="status">
-        {msg ? msg.text : "Search covers stocks listed on Nasdaq, NYSE and NYSE American."}
+        {msg ? msg.text : ""}
       </div>
     </section>
   );
@@ -787,7 +793,7 @@ function DataBar({ lastUpdate, refreshing, onRefresh }: { lastUpdate: string | n
       <div>
         <div className="db-label">Last update</div>
         <div className="db-when">{refreshing ? "Updating…" : when}</div>
-        <div className="db-note">{refreshing ? "Pulling the latest prices and Buffett values. This can take up to a minute." : "Press Refresh to get the newest numbers."}</div>
+        {refreshing && <div className="db-note">Can take a minute.</div>}
       </div>
       <button className="btn primary db-refresh" onClick={onRefresh} disabled={refreshing}>
         {refreshing ? <><span className="spin" /> Loading…</> : "Refresh"}

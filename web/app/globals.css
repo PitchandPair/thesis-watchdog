@@ -414,3 +414,10 @@ a.live.is-snap i { background: var(--mid) !important; }
 .bx-badge.neutral { background: var(--l2); color: var(--text2); min-width: 100px; }
 .bx-foot { margin-top: 20px; }
 @media (max-width: 900px) { .bx-formula { grid-template-columns: 1fr; } .bx-sign { justify-self: center; } }
+
+.card { position: relative; }
+.card .card-head { padding-right: 22px; }
+.star { position: absolute; top: 6px; right: 8px; background: none; border: 0; padding: 2px 4px; font-size: 16px; line-height: 1; color: var(--muted); cursor: pointer; z-index: 2; }
+.star:hover { color: var(--text); }
+.star.on { color: #f1c21b; }
+.add-msg:empty { display: none; }
