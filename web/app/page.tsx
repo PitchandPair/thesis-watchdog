@@ -362,8 +362,9 @@ function RowDetail({ s, k }: { s: Stock; k: (typeof SECTIONS)[number]["key"] }) 
 }
 
 // ---------- Add a stock: type a ticker or a company name ----------
-type Hit = { ticker: string; name: string };
-const pendingStock = (ticker: string, name: string): Stock => ({ ticker, name: name || ticker, sector: "Awaiting Sheet sync", row: 0, price: null, intrinsicValue: null, aggregate: null, confidence: "Not in the Sheet yet", scores: {}, summary: "", change1d: 0, spark: [], pending: true });
+type Hit = { ticker: string; name: string; sector?: string; industry?: string };
+const hitSector = (h: Hit) => [h.sector, h.industry].filter(Boolean).join(" · ");
+const pendingStock = (ticker: string, name: string, sector = ""): Stock => ({ ticker, name: name || ticker, sector: sector || "Awaiting Sheet sync", row: 0, price: null, intrinsicValue: null, aggregate: null, confidence: "Not in the Sheet yet", scores: {}, summary: "", change1d: 0, spark: [], pending: true });
 
 function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (s: Stock) => void; existing: string[] }) {
   const [q, setQ] = useState("");
@@ -390,9 +391,9 @@ function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLI
     return () => { stale = true; clearTimeout(t); };
   }, [text]);
 
-  const add = (ticker: string, name: string) => {
+  const add = (ticker: string, name: string, sector = "") => {
     if (existing.includes(ticker)) { setMsg({ text: `${ticker} is already on your watchlist.`, ok: false }); return; }
-    onAdd(pendingStock(ticker, name));
+    onAdd(pendingStock(ticker, name, sector));
     setQ(""); setHits([]); setShow(false);
     setMsg({ text: `Added ${name || ticker} (${ticker}).`, ok: true });
   };
@@ -401,7 +402,7 @@ function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLI
   const canType = state === "down" && /^[A-Z][A-Z.-]{0,6}$/.test(typed);
   const submit = () => {
     const h = hits[active];
-    if (h) return add(h.ticker, h.name);
+    if (h) return add(h.ticker, h.name, hitSector(h));
     if (canType) return add(typed, "");
     if (text && state === "done") setMsg({ text: `No listed company matches "${text}".`, ok: false });
   };
@@ -430,8 +431,8 @@ function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLI
                 return (
                   <li key={h.ticker} id={`add-opt-${h.ticker}`} role="option" aria-selected={i === active}
                     className={`${i === active ? "on" : ""} ${have ? "have" : ""}`}
-                    onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); add(h.ticker, h.name); }}>
-                    <b className="mono">{h.ticker}</b><span>{h.name}</span>
+                    onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); add(h.ticker, h.name, hitSector(h)); }}>
+                    <b className="mono">{h.ticker}</b><span>{h.name}{h.industry && <span className="muted small"> · {h.industry}</span>}</span>
                     <span className="muted small">{have ? "On your watchlist" : i === active ? "Add ↵" : ""}</span>
                   </li>
                 );
@@ -445,7 +446,7 @@ function AddBar({ inputRef, onAdd, existing }: { inputRef: React.RefObject<HTMLI
         <button className="btn primary" disabled={!text}>Add</button>
       </form>
       <div className={`add-msg small ${msg ? (msg.ok ? "pos" : "neg") : "muted"}`} role="status">
-        {msg ? msg.text : "Company names and tickers come from the SEC's list of listed companies."}
+        {msg ? msg.text : "Search covers stocks listed on Nasdaq, NYSE and NYSE American."}
       </div>
     </section>
   );
